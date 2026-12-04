@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__) . '/app.php';
+require dirname(__DIR__) . '/coaches.php';
 
 header("Content-Security-Policy: default-src 'self'; img-src 'self' https:; media-src 'self' https:; frame-ancestors 'none'; form-action 'self'");
 header('X-Content-Type-Options: nosniff');
@@ -91,6 +92,27 @@ if ($footer && ($settings['icp'] ?? '') !== '') {
     $line = $document->createElement('p');
     replaceText($line, $settings['icp']);
     ($xpath->query('//footer/div')->item(0) ?? $footer)->appendChild($line);
+}
+if (in_array($page, ['coaches', 'ranking'], true)) {
+    $ranking = $page === 'ranking';
+    $registry = $document->createElement('section');
+    $registry->setAttribute('class', 'container section');
+    $registry->appendChild($document->createElement('h3', $ranking ? '已核验指导员积分排行' : '已核验指导员名录'));
+    $records = publicCoaches($ranking);
+    if (!$records) {
+        $registry->appendChild($document->createElement('p', '暂无已核验记录。'));
+    }
+    $list = $document->createElement($ranking ? 'ol' : 'ul');
+    foreach ($records as $record) {
+        $item = $document->createElement('li');
+        $detail = $ranking ? $record['total'] . ' 分' : $record['specialty'];
+        replaceText($item, $record['public_name'] . ' · ' . $record['district'] . ' · ' . $detail);
+        $list->appendChild($item);
+    }
+    if ($records) {
+        $registry->appendChild($list);
+    }
+    $body->insertBefore($registry, $notice->nextSibling);
 }
 if ($page === 'index') {
     $feed = $document->createElement('section');

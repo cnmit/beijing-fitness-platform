@@ -58,3 +58,23 @@ CREATE TABLE IF NOT EXISTS service_requests (
     FOREIGN KEY (slot_id) REFERENCES service_slots (id),
     INDEX (slot_id, state)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS coach_profiles (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    public_name VARCHAR(80) NOT NULL,
+    district VARCHAR(20) NOT NULL,
+    specialty VARCHAR(160) NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT FALSE,
+    INDEX (active, district)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS coach_points (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    coach_id BIGINT UNSIGNED NOT NULL,
+    reference_code VARCHAR(80) NOT NULL,
+    delta INT NOT NULL,
+    reason VARCHAR(160) NOT NULL,
+    recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (coach_id) REFERENCES coach_profiles(id),
+    UNIQUE (coach_id, reference_code)
+) ENGINE=InnoDB;

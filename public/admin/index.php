@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require dirname(__DIR__, 2) . '/app.php';
 require dirname(__DIR__, 2) . '/services.php';
+require dirname(__DIR__, 2) . '/coaches.php';
 
 header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
@@ -46,6 +47,10 @@ try {
         } elseif ($operation === 'logout') {
             $_SESSION = [];
             session_destroy();
+        } elseif ($operation === 'save_coach') {
+            saveCoach($_POST);
+        } elseif ($operation === 'record_points') {
+            recordCoachPoints($_POST);
         } elseif ($operation === 'create_slot') {
             createSlot($_POST);
         } elseif ($operation === 'review_service') {
@@ -84,6 +89,8 @@ $categories = $loggedIn ? categories() : [];
 $settings = $loggedIn ? settings() : [];
 $articles = $loggedIn ? query('SELECT * FROM articles ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
 $serviceRequests = $loggedIn ? query('SELECT r.id,r.applicant,r.state,s.title,s.starts_at FROM service_requests r JOIN service_slots s ON r.slot_id=s.id ORDER BY r.id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
+$coachProfiles = $loggedIn ? query('SELECT * FROM coach_profiles ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
+$districtSummary = $loggedIn ? query('SELECT district,COUNT(*) AS active_coaches FROM coach_profiles WHERE active=TRUE GROUP BY district ORDER BY district')->fetchAll(PDO::FETCH_ASSOC) : [];
 $serviceStates = ['pending'=>'待审核', 'approved'=>'已通过', 'rejected'=>'未通过', 'cancelled'=>'已取消'];
 $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发布', 'rejected' => '退回'];
 ?>
@@ -135,6 +142,42 @@ $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发
 <?php endif ?>
 </form>
 <?php endforeach ?>
+</section>
+<section class="section"><h2>指导员档案与积分台账</h2>
+<p>核验指导员信息并确认可公开展示后，再勾选公开。积分业务编号按人去重，冲正使用新的业务编号。</p>
+<?php foreach ([null, ...$coachProfiles] as $coach): ?>
+<details class="card card-body" <?= $coach === null ? 'open' : '' ?>>
+<summary><?= $coach ? escape($coach['public_name'] . ' · ' . $coach['district']) : '新增指导员' ?></summary>
+<form method="post">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
+<?php if ($coach): ?><input type="hidden" name="coach_id" value="<?= (int)$coach['id'] ?>"><?php endif ?>
+<p><label>公开名称 <input name="public_name" required maxlength="80" value="<?= escape($coach['public_name'] ?? '') ?>"></label></p>
+<p><label>行政区 <select name="district" required>
+<?php foreach (DISTRICTS as $district): ?>
+<option <?= ($coach['district'] ?? '') === $district ? 'selected' : '' ?>><?= escape($district) ?></option>
+<?php endforeach ?>
+</select></label></p>
+<p><label>专业特长 <input name="specialty" required maxlength="160" value="<?= escape($coach['specialty'] ?? '') ?>"></label></p>
+<p><label><input type="checkbox" name="active" value="1" <?= !empty($coach['active']) ? 'checked' : '' ?>>已核验，允许公开展示</label></p>
+<button class="btn" name="operation" value="save_coach">保存档案</button>
+</form>
+<?php if ($coach): ?>
+<form method="post">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
+<input type="hidden" name="coach_id" value="<?= (int)$coach['id'] ?>">
+<p><label>业务编号 <input name="reference_code" required maxlength="80"></label></p>
+<p><label>积分变动 <input name="delta" type="number" min="-10000" max="10000" required></label></p>
+<p><label>入账依据 <input name="reason" required maxlength="160"></label></p>
+<button name="operation" value="record_points">记录积分</button>
+</form>
+<?php endif ?>
+</details>
+<?php endforeach ?>
+<h3>各区已公开指导员数</h3>
+<?php if (!$districtSummary): ?><p>暂无已核验记录。</p><?php endif ?>
+<ul><?php foreach ($districtSummary as $row): ?>
+<li><?= escape($row['district']) ?>　<?= (int)$row['active_coaches'] ?> 人</li>
+<?php endforeach ?></ul>
 </section>
 <section class="section"><h2>内容编辑与审核</h2>
 <?php foreach ([null, ...$articles] as $row): ?>

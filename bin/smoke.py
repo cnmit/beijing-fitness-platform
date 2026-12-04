@@ -117,3 +117,27 @@ for kind in ("event", "venue"):
     assert "已取消" in request(service, "POST", lookup, form=True)
     request(admin, "POST", {**decision, "request_id": request_ids[1]}, form=True)
 print("PASS: event registration and venue booking, private lookup, approval, capacity, cancellation")
+
+coach_name = "隔离指导员验收 " + uuid.uuid4().hex
+profile = {"operation": "save_coach", "csrf": token, "public_name": coach_name,
+           "district": "海淀区", "specialty": "隔离验收"}
+request(admin, "POST", profile, form=True)
+assert coach_name not in request("/coaches.html")
+admin_page = request(admin)
+coach_id = re.search(r"<summary>" + coach_name + r".*?</summary>.*?name=\"coach_id\" value=\"(\d+)\"",
+                     admin_page, flags=re.S).group(1)
+points = {"operation": "record_points", "csrf": token, "coach_id": coach_id,
+          "reference_code": "service-001", "reason": "隔离验收", "delta": 12}
+request(admin, "POST", points, form=True)
+request(admin, "POST", points, status=409, form=True)
+assert coach_name not in request("/ranking.html")
+request(admin, "POST", {**profile, "coach_id": coach_id, "active": "1"}, form=True)
+assert coach_name in request("/coaches.html")
+assert coach_name + " · 海淀区 · 12 分" in request("/ranking.html")
+request(admin, "POST", {**points, "reference_code": "reversal-001", "delta": -2}, form=True)
+assert coach_name + " · 海淀区 · 10 分" in request("/ranking.html")
+assert "海淀区　1 人" in request(admin)
+request(admin, "POST", {**profile, "coach_id": coach_id}, form=True)
+assert coach_name not in request("/coaches.html")
+assert coach_name not in request("/ranking.html")
+print("PASS: coach profile publication, points ledger, duplicate prevention, reversal and district totals")
