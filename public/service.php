@@ -1,0 +1,61 @@
+<?php
+declare(strict_types=1);
+require dirname(__DIR__) . '/app.php';
+require dirname(__DIR__) . '/services.php';
+
+header('Cache-Control: no-store');
+header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
+header('X-Content-Type-Options: nosniff');
+$kind = $_GET['kind'] ?? 'event';
+if (!in_array($kind, ['event', 'venue'], true)) {
+    http_response_code(404);
+    exit('找不到业务类型。');
+}
+$title = $kind === 'event' ? '赛事报名' : '场馆预约';
+$available = query('SELECT id,title,starts_at FROM service_slots WHERE kind=? AND starts_at>? ORDER BY starts_at LIMIT 100',
+    [$kind, chinaNow()])->fetchAll(PDO::FETCH_ASSOC);
+$message = '';
+$code = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        if (($_POST['operation'] ?? '') === 'lookup') {
+            $lookup = $_POST['lookup'] ?? '';
+            if (!is_string($lookup) || !preg_match('/^[a-f0-9]{48}$/D', $lookup)) {
+                throw new DomainException('请输入有效的查询码。', 422);
+            }
+            $row = query('SELECT r.state, s.title FROM service_requests r JOIN service_slots s ON r.slot_id=s.id
+                WHERE r.lookup_hash=? AND s.kind=?', [hash('sha256', $lookup), $kind])->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                throw new DomainException('未找到申请。', 404);
+            }
+            $states = ['pending'=>'待审核', 'approved'=>'已通过', 'rejected'=>'未通过', 'cancelled'=>'已取消'];
+            $message = $row['title'] . ' · ' . $states[$row['state']];
+        } else {
+            $code = serviceRequest($_POST, $kind);
+            $message = '申请已提交，等待审核。请保存查询码。';
+        }
+    } catch (DomainException $error) {
+        http_response_code($error->getCode());
+        $message = $error->getMessage();
+    }
+}
+?>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title><?= escape($title) ?></title><link rel="stylesheet" href="/assets/style.css"></head>
+<body><main class="container section"><p><a href="/">返回首页</a></p><h1><?= escape($title) ?></h1>
+<?php if ($message !== ''): ?><p role="status"><?= escape($message) ?></p><?php endif ?>
+<?php if ($code !== ''): ?><p><strong><?= escape($code) ?></strong></p><?php endif ?>
+<?php if ($available): ?>
+<form method="post" class="card card-body">
+<p><label>活动或时段 <select name="slot_id" required>
+<?php foreach ($available as $slot): ?>
+<option value="<?= (int)$slot['id'] ?>"><?= escape($slot['title'] . ' · ' . $slot['starts_at']) ?></option>
+<?php endforeach ?>
+</select></label></p>
+<p><label>申请人姓名 <input name="applicant" required maxlength="80"></label></p>
+<button class="btn" name="operation" value="apply">提交申请</button></form>
+<?php else: ?><p>当前没有开放的活动或时段。</p><?php endif ?>
+<form method="post" class="card card-body">
+<label>申请查询码 <input name="lookup" required maxlength="48" autocomplete="off"></label>
+<button class="btn" name="operation" value="lookup">查询申请</button></form>
+</main></body></html>

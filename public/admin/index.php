@@ -1,0 +1,178 @@
+<?php
+declare(strict_types=1);
+require dirname(__DIR__, 2) . '/app.php';
+require dirname(__DIR__, 2) . '/services.php';
+
+header('Cache-Control: no-store');
+header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
+header('X-Content-Type-Options: nosniff');
+session_set_cookie_params([
+    'path' => '/admin', 'secure' => getenv('FITNESS_LOCAL_HTTP') !== '1',
+    'httponly' => true, 'samesite' => 'Strict',
+]);
+ini_set('session.use_strict_mode', '1');
+if (!session_start()) {
+    http_response_code(503);
+    exit('登录服务暂时不可用。');
+}
+$_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+$settingsFields = [
+    'site_title' => '网站名称', 'tagline' => '顶部标语', 'hero_title' => '首页主标题',
+    'hero_intro' => '首页简介', 'footer' => '页脚说明', 'icp' => '备案信息',
+    'nav_home' => '首页导航', 'nav_events' => '赛事导航', 'nav_venues' => '场馆导航',
+    'nav_guidance' => '健身指导导航', 'nav_coaches' => '指导员导航', 'nav_ranking' => '积分导航',
+    'nav_signup' => '报名导航', 'nav_admin' => '后台导航',
+];
+
+$errorMessage = '';
+try {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (!hash_equals($_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
+            throw new DomainException('表单已过期。', 403);
+        }
+        $operation = $_POST['operation'] ?? '';
+        if ($operation === 'login') {
+            $hash = getenv('FITNESS_ADMIN_PASSWORD_HASH');
+            $password = $_POST['password'] ?? null;
+            if (!$hash || !is_string($password) || strlen($password) > 1024 || !password_verify($password, $hash)) {
+                throw new DomainException('登录失败。', 401);
+            }
+            session_regenerate_id(true);
+            $_SESSION['reviewer'] = time();
+            $_SESSION['csrf'] = bin2hex(random_bytes(32));
+        } elseif (!isset($_SESSION['reviewer']) || time() - $_SESSION['reviewer'] > 3600) {
+            unset($_SESSION['reviewer']);
+            throw new DomainException('请重新登录。', 401);
+        } elseif ($operation === 'logout') {
+            $_SESSION = [];
+            session_destroy();
+        } elseif ($operation === 'create_slot') {
+            createSlot($_POST);
+        } elseif ($operation === 'review_service') {
+            reviewServiceRequest(positiveId($_POST['request_id'] ?? null), (string)($_POST['decision'] ?? ''));
+        } elseif ($operation === 'settings') {
+            $values = [];
+            foreach ($settingsFields as $key => $label) {
+                $values[$key] = textField($_POST, $key, $key === 'footer' ? 2000 : 300, false);
+            }
+            db()->beginTransaction();
+            try {
+                foreach ($values as $key => $value) {
+                    query('INSERT INTO settings (name,value) VALUES (?,?) ON DUPLICATE KEY UPDATE value=?',
+                        [$key, $value, $value]);
+                }
+                db()->commit();
+            } catch (Throwable $error) {
+                db()->rollBack();
+                throw $error;
+            }
+        } elseif (in_array($operation, ['save', 'submit', 'publish', 'reject', 'withdraw'], true)) {
+            changeArticle($_POST, $operation, 'reviewer', isset($_POST['id']) ? positiveId($_POST['id']) : null);
+        } else {
+            throw new DomainException('操作无效。', 422);
+        }
+        header('Location: /admin/index.php', true, 303);
+        exit;
+    }
+} catch (DomainException $error) {
+    http_response_code($error->getCode());
+    $errorMessage = $error->getMessage();
+}
+$loggedIn = isset($_SESSION['reviewer']) && time() - $_SESSION['reviewer'] <= 3600;
+$csrf = escape($_SESSION['csrf']);
+$categories = $loggedIn ? categories() : [];
+$settings = $loggedIn ? settings() : [];
+$articles = $loggedIn ? query('SELECT * FROM articles ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
+$serviceRequests = $loggedIn ? query('SELECT r.id,r.applicant,r.state,s.title,s.starts_at FROM service_requests r JOIN service_slots s ON r.slot_id=s.id ORDER BY r.id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
+$serviceStates = ['pending'=>'待审核', 'approved'=>'已通过', 'rejected'=>'未通过', 'cancelled'=>'已取消'];
+$states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发布', 'rejected' => '退回'];
+?>
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>运营后台</title><link rel="stylesheet" href="/assets/style.css"></head>
+<body><main class="container section">
+<h1>北京市全民健身公共服务管理平台 · 运营后台</h1>
+<p><a href="/">返回首页</a></p>
+<?php if ($errorMessage !== ''): ?><p role="alert"><?= escape($errorMessage) ?></p><?php endif ?>
+<?php if (!$loggedIn): ?>
+<form method="post" class="card card-body">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
+<label>审核员密码 <input type="password" name="password" required autocomplete="current-password"></label>
+<button class="btn" name="operation" value="login">登录</button>
+</form>
+<?php else: ?>
+<form method="post"><input type="hidden" name="csrf" value="<?= $csrf ?>">
+<button class="btn" name="operation" value="logout">退出</button></form>
+<section class="section"><h2>首页、导航和页脚</h2>
+<form method="post" class="card card-body">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
+<?php foreach ($settingsFields as $key => $label): ?>
+<p><label><?= escape($label) ?>
+<textarea name="<?= escape($key) ?>" rows="<?= $key === 'footer' ? 4 : 1 ?>"><?= escape($settings[$key] ?? '') ?></textarea>
+</label></p>
+<?php endforeach ?>
+<button class="btn" name="operation" value="settings">保存网站设置</button>
+</form></section>
+<section class="section"><h2>赛事报名和场馆预约</h2>
+<form method="post" class="card card-body">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
+<p><label>类型 <select name="kind"><option value="event">赛事</option><option value="venue">场馆时段</option></select></label></p>
+<p><label>名称 <input name="title" required maxlength="180"></label></p>
+<p><label>开始时间（北京时间） <input name="starts_at" type="datetime-local" required></label></p>
+<p><label>可批准名额 <input name="capacity" type="number" min="1" max="100000" required></label></p>
+<button class="btn" name="operation" value="create_slot">开放报名或预约</button></form>
+<?php foreach ($serviceRequests as $service): ?>
+<form method="post" class="card card-body">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
+<input type="hidden" name="request_id" value="<?= (int)$service['id'] ?>">
+<input type="hidden" name="operation" value="review_service">
+<p><?= escape($service['title'] . ' · ' . $service['applicant'] . ' · ' . $serviceStates[$service['state']]) ?></p>
+<?php if ($service['state'] === 'pending'): ?>
+<button name="decision" value="approved">通过</button> <button name="decision" value="rejected">拒绝</button>
+<?php elseif ($service['state'] === 'approved'): ?>
+<button name="decision" value="cancelled">取消</button>
+<?php endif ?>
+</form>
+<?php endforeach ?>
+</section>
+<section class="section"><h2>内容编辑与审核</h2>
+<?php foreach ([null, ...$articles] as $row): ?>
+<details class="card card-body" <?= $row === null ? 'open' : '' ?>>
+<summary><?= $row ? escape($states[$row['state']] . ' · ' . $row['title']) : '新建内容' ?></summary>
+<form method="post">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
+<?php if ($row): ?>
+<input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
+<input type="hidden" name="version" value="<?= (int)$row['version'] ?>">
+<?php endif ?>
+<p><label>栏目 <select name="category_id">
+<?php foreach ($categories as $category): ?>
+<option value="<?= (int)$category['id'] ?>" <?= ($row['category_id'] ?? null) === $category['id'] ? 'selected' : '' ?>><?= escape($category['label']) ?></option>
+<?php endforeach ?>
+</select></label></p>
+<p><label>标题 <input name="title" value="<?= escape($row['title'] ?? '') ?>" required maxlength="180"></label></p>
+<p><label>正文 <textarea name="body" rows="5" required><?= escape($row['body'] ?? '') ?></textarea></label></p>
+<p><label>媒体类型 <select name="media_kind">
+<?php foreach (['none'=>'无', 'image'=>'图片', 'video'=>'视频', 'link'=>'网页'] as $kind => $label): ?>
+<option value="<?= $kind ?>" <?= ($row['media_kind'] ?? 'none') === $kind ? 'selected' : '' ?>><?= $label ?></option>
+<?php endforeach ?>
+</select></label></p>
+<p><label>HTTPS 媒体地址 <input name="media_url" type="url" value="<?= escape($row['media_url'] ?? '') ?>"></label></p>
+<?php if (($row['state'] ?? '') !== 'published'): ?>
+<button class="btn" name="operation" value="save">保存草稿</button>
+<?php endif ?>
+<?php if (in_array($row['state'] ?? '', ['draft', 'rejected'], true)): ?>
+<button name="operation" value="submit">提交已保存版本</button>
+<?php elseif (($row['state'] ?? '') === 'pending'): ?>
+<label><input type="checkbox" name="verified" value="1">内容及统计来源已核验</label>
+<button name="operation" value="publish">发布已提交版本</button>
+<button name="operation" value="reject">退回</button>
+<?php elseif (($row['state'] ?? '') === 'published'): ?>
+<button name="operation" value="withdraw">撤回</button>
+<?php endif ?>
+</form></details>
+<?php endforeach ?>
+</section>
+<?php endif ?>
+</main></body></html>

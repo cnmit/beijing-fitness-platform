@@ -1,0 +1,60 @@
+CREATE TABLE IF NOT EXISTS settings (
+    name VARCHAR(40) PRIMARY KEY,
+    value TEXT NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS categories (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    slug VARCHAR(60) NOT NULL UNIQUE,
+    label VARCHAR(100) NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS articles (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    category_id INT UNSIGNED NOT NULL,
+    title VARCHAR(180) NOT NULL,
+    body TEXT NOT NULL,
+    media_kind ENUM('none','image','video','link') NOT NULL DEFAULT 'none',
+    media_url VARCHAR(2048) NULL,
+    state ENUM('draft','pending','published','rejected') NOT NULL DEFAULT 'draft',
+    is_demo BOOLEAN NOT NULL DEFAULT TRUE,
+    version INT UNSIGNED NOT NULL DEFAULT 1,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT articles_category_fk FOREIGN KEY (category_id) REFERENCES categories (id),
+    INDEX public_articles_idx (state, id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS article_audit (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    article_id BIGINT UNSIGNED NOT NULL,
+    version INT UNSIGNED NOT NULL,
+    actor VARCHAR(24) NOT NULL,
+    action VARCHAR(24) NOT NULL,
+    logged_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (article_id) REFERENCES articles (id),
+    UNIQUE (article_id, version)
+) ENGINE=InnoDB;
+
+INSERT IGNORE INTO categories (slug, label) VALUES
+    ('announcements','平台公告'),('events','赛事活动'),('guidance','健身指导'),
+    ('district','区级服务'),('party','党建与全民健身'),('university','高校AI体育');
+
+CREATE TABLE IF NOT EXISTS service_slots (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    kind ENUM('event','venue') NOT NULL,
+    title VARCHAR(180) NOT NULL,
+    starts_at DATETIME NOT NULL,
+    capacity INT UNSIGNED NOT NULL,
+    INDEX (kind, starts_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS service_requests (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    slot_id BIGINT UNSIGNED NOT NULL,
+    applicant VARCHAR(80) NOT NULL,
+    lookup_hash CHAR(64) NOT NULL UNIQUE,
+    state ENUM('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (slot_id) REFERENCES service_slots (id),
+    INDEX (slot_id, state)
+) ENGINE=InnoDB;

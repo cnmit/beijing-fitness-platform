@@ -1,0 +1,7 @@
+.env
+.env.*
+*.sql.gz
+*.tar.gz
+*.pem
+*.key
+/secrets/

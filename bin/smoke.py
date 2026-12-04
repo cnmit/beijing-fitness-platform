@@ -1,0 +1,119 @@
+"""Exercise the draft workflow with a fresh, isolated database."""
+import http.cookiejar
+import html
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+BASE = os.environ.get("FITNESS_TEST_URL", "http://127.0.0.1:3000")
+TOKEN = os.environ["FITNESS_TEST_TOKEN"]
+PASSWORD = os.environ["FITNESS_TEST_ADMIN_PASSWORD"]
+OPENER = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+)
+
+
+def request(path, method="GET", payload=None, token=None, status=200, form=False):
+    headers = {}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = None
+    if payload is not None:
+        if form:
+            data = urllib.parse.urlencode(payload).encode()
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        else:
+            data = json.dumps(payload).encode()
+            headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+    try:
+        response = OPENER.open(req, timeout=10)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        body = response.read().decode()
+        assert response.status == status, (path, response.status, body[:200])
+        return html.unescape(body) if not path.startswith("/api.php") else body
+
+
+def csrf(html):
+    return re.search(r'name="csrf" value="([a-f0-9]+)"', html).group(1)
+
+
+for page in ("/", "/events.html", "/venues.html", "/guidance.html", "/coaches.html",
+             "/ranking.html", "/signup.html"):
+    assert "原站演示内容" in request(page), page
+
+categories = "/api.php?resource=categories"
+articles = "/api.php?resource=articles"
+request(categories, status=401)
+request(categories, token="x" * 48, status=401)
+category = json.loads(request(categories, token=TOKEN))[0]["id"]
+title = "自动化验收 " + uuid.uuid4().hex
+fields = {"category_id": category, "title": title, "body": "隔离验收记录",
+          "media_kind": "link", "media_url": "https://example.org/"}
+draft = json.loads(request(articles, "POST", fields, TOKEN, status=201))
+assert draft["state"] == "draft" and draft["is_demo"] == 1
+article = articles + "&id=" + str(draft["id"])
+assert title not in request("/")
+request(article, "PATCH", {"action": "publish", "version": 1}, TOKEN, status=403)
+edited = json.loads(request(article, "PATCH", {**fields, "version": 1, "body": "改版验收"}, TOKEN))
+assert edited["version"] == 2
+request(article, "PATCH", {"action": "submit", "version": 1}, TOKEN, status=409)
+pending = json.loads(request(article, "PATCH", {"action": "submit", "version": 2}, TOKEN))
+assert pending["state"] == "pending" and title not in request("/")
+assert json.loads(request(article, token=TOKEN))["version"] == 3
+
+admin = "/admin/index.php"
+login_page = request(admin)
+assert "审核员密码" in login_page
+request(admin, "POST", {"operation": "publish", "csrf": "invalid"}, status=403, form=True)
+session = request(admin, "POST", {"operation": "login", "csrf": csrf(login_page),
+                                 "password": PASSWORD}, form=True)
+token = csrf(session)
+request(admin, "POST", {"operation": "publish", "csrf": token, "id": draft["id"], "version": 3}, form=True)
+home = request("/")
+assert title in home and "演示数据（未核验）" in home and "改版验收" in home
+request(admin, "POST", {"operation": "withdraw", "csrf": token, "id": draft["id"], "version": 4}, form=True)
+assert title not in request("/")
+request(admin, "POST", {"operation": "settings", "csrf": token, "hero_title": title}, form=True)
+assert title in request("/")
+request(admin, "POST", {"operation": "settings", "csrf": token}, form=True)
+assert title not in request("/")
+print("PASS: legacy routes, API auth, draft/edit/review, stale version, CSRF, publish/withdraw, and site settings")
+
+for kind in ("event", "venue"):
+    slot_title = "隔离业务验收 " + uuid.uuid4().hex
+    future = datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(days=3)
+    request(admin, "POST", {"operation": "create_slot", "csrf": token, "kind": kind,
+                           "title": slot_title, "starts_at": future.strftime("%Y-%m-%dT%H:%M"),
+                           "capacity": 1}, form=True)
+    service = "/service.php?kind=" + kind
+    slot_id = re.search(r'<option value="(\d+)">' + slot_title, request(service)).group(1)
+    codes = []
+    for person in ("隔离验收业务甲", "隔离验收业务乙"):
+        page = request(service, "POST", {"operation": "apply", "slot_id": slot_id,
+                                         "applicant": person}, form=True)
+        codes.append(re.search(r"<strong>([a-f0-9]{48})</strong>", page).group(1))
+    page = request(admin)
+    request_ids = [re.search(r'name="request_id" value="(\d+)">\s*'
+                             r'<input type="hidden" name="operation" value="review_service">\s*'
+                             r'<p>' + slot_title + " · " + person, page).group(1)
+                   for person in ("隔离验收业务甲", "隔离验收业务乙")]
+    decision = {"operation": "review_service", "csrf": token, "decision": "approved"}
+    request(admin, "POST", {**decision, "request_id": request_ids[0]}, form=True)
+    request(admin, "POST", {**decision, "request_id": request_ids[1]}, form=True, status=409)
+    lookup = {"operation": "lookup", "lookup": codes[0]}
+    assert "已通过" in request(service, "POST", lookup, form=True)
+    request(admin, "POST", {**decision, "decision": "cancelled",
+                            "request_id": request_ids[0]}, form=True)
+    assert "已取消" in request(service, "POST", lookup, form=True)
+    request(admin, "POST", {**decision, "request_id": request_ids[1]}, form=True)
+print("PASS: event registration and venue booking, private lookup, approval, capacity, cancellation")
