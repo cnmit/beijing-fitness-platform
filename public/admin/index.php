@@ -3,6 +3,7 @@ declare(strict_types=1);
 require dirname(__DIR__, 2) . '/app.php';
 require dirname(__DIR__, 2) . '/services.php';
 require dirname(__DIR__, 2) . '/coaches.php';
+require dirname(__DIR__, 2) . '/assignments.php';
 
 header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
@@ -26,6 +27,8 @@ $settingsFields = [
 ];
 
 $errorMessage = '';
+$assignmentCode = $_SESSION['assignment_code'] ?? '';
+unset($_SESSION['assignment_code']);
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!hash_equals($_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
@@ -47,6 +50,10 @@ try {
         } elseif ($operation === 'logout') {
             $_SESSION = [];
             session_destroy();
+        } elseif ($operation === 'assignment_create') {
+            $_SESSION['assignment_code'] = assignCoach($_POST, null);
+        } elseif (in_array($operation, ['assignment_complete','assignment_cancel'], true)) {
+            manageAssignment(positiveId($_POST['assignment_id'] ?? null), $operation, null);
         } elseif ($operation === 'save_coach') {
             saveCoach($_POST);
         } elseif ($operation === 'record_points') {
@@ -255,4 +262,9 @@ $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发
 <?php endforeach ?>
 </section>
 <?php endif ?>
+<?php if ($loggedIn):
+    $assignable = array_filter($coachProfiles, static fn(array $coach): bool => (bool)$coach['active']);
+    $assignments = assignmentsFor(null);
+    require dirname(__DIR__, 2) . '/assignment-panel.php';
+endif ?>
 </main></body></html>

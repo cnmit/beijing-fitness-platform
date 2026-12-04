@@ -1,0 +1,216 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "北京市全民健身内容运营",
+    "version": "3.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://ns.315credit.org"
+    }
+  ],
+  "security": [
+    {
+      "contentToken": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "contentToken": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {}
+  },
+  "paths": {
+    "/actions/categories.php": {
+      "get": {
+        "operationId": "listCategories",
+        "summary": "查询内容栏目",
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "401": {
+            "description": "未授权"
+          },
+          "422": {
+            "description": "字段无效"
+          }
+        }
+      }
+    },
+    "/actions/articles.php": {
+      "get": {
+        "operationId": "getArticle",
+        "summary": "查询文章及审核状态",
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "401": {
+            "description": "未授权"
+          },
+          "422": {
+            "description": "字段无效"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createDraft",
+        "summary": "创建文章草稿",
+        "responses": {
+          "201": {
+            "description": "成功"
+          },
+          "401": {
+            "description": "未授权"
+          },
+          "422": {
+            "description": "字段无效"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "category_id",
+                  "title",
+                  "body"
+                ],
+                "properties": {
+                  "category_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 180
+                  },
+                  "body": {
+                    "type": "string",
+                    "maxLength": 12000
+                  },
+                  "media_kind": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "image",
+                      "video",
+                      "link"
+                    ]
+                  },
+                  "media_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "图片、视频或链接使用 HTTPS URL。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-openai-isConsequential": true
+      },
+      "patch": {
+        "operationId": "updateArticle",
+        "summary": "修改草稿或提交人工审核",
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "401": {
+            "description": "未授权"
+          },
+          "422": {
+            "description": "字段无效"
+          },
+          "409": {
+            "description": "版本不匹配或状态冲突，请重新读取后操作"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version",
+                  "action"
+                ],
+                "properties": {
+                  "category_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 180
+                  },
+                  "body": {
+                    "type": "string",
+                    "maxLength": 12000
+                  },
+                  "media_kind": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "image",
+                      "video",
+                      "link"
+                    ]
+                  },
+                  "media_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "图片、视频或链接使用 HTTPS URL。"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "save",
+                      "submit"
+                    ],
+                    "description": "save 需提交栏目、标题和正文等完整草稿字段。submit 只需当前版本号。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-openai-isConsequential": true
+      }
+    }
+  }
+}

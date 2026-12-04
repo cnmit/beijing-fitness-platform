@@ -112,3 +112,18 @@ CREATE TABLE IF NOT EXISTS venue_schedule (
     FOREIGN KEY (venue_id) REFERENCES venue_resources(id),
     INDEX (venue_id, starts_at)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS coach_assignments (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    coach_id BIGINT UNSIGNED NOT NULL,
+    district VARCHAR(20) NOT NULL,
+    title VARCHAR(180) NOT NULL,
+    details VARCHAR(500) NOT NULL,
+    scheduled_at DATETIME NOT NULL,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    state ENUM('assigned','accepted','declined','reported','completed','cancelled') NOT NULL DEFAULT 'assigned',
+    report VARCHAR(500) NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (coach_id) REFERENCES coach_profiles(id),
+    INDEX (district, state, id)
+) ENGINE=InnoDB;

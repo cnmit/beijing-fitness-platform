@@ -164,6 +164,31 @@ assert coach_name + " · 海淀区 · 12 分" in request("/ranking.html")
 request(admin, "POST", {**points, "reference_code": "reversal-001", "delta": -2}, form=True)
 assert coach_name + " · 海淀区 · 10 分" in request("/ranking.html")
 assert "海淀区　1 人" in request(admin)
+actions = json.loads(request("/actions/categories.php", token=TOKEN))
+assert actions[0]["id"] == category
+assert "已发布" not in request("/actions/articles.php?id=" + str(draft["id"]), token=TOKEN)
+assert json.loads(request("/actions/articles.php?id=" + str(draft["id"]), token=TOKEN))["state"] == "draft"
+endpoint = "/actions/articles.php"
+action_draft = json.loads(request(endpoint, "POST", {**fields, "title": title + " Actions"}, TOKEN, status=201))
+action_resource = endpoint + "?id=" + str(action_draft["id"])
+request(action_resource, "PATCH", {"action": "publish", "version": 1}, TOKEN, status=403)
+action_pending = json.loads(request(action_resource, "PATCH", {"action": "submit", "version": 1}, TOKEN))
+assert action_pending["state"] == "pending" and title + " Actions" not in request("/")
+entry = "/assignment.php"
+assignment_title = "隔离派单验收 " + uuid.uuid4().hex
+page = request(admin, "POST", {"operation": "assignment_create", "csrf": token, "coach_id": coach_id,
+               "assignment_title": assignment_title, "assignment_details": "隔离验收",
+               "scheduled_at": future.strftime("%Y-%m-%dT%H:%M")}, form=True)
+code = re.search(r"<strong>([a-f0-9]{48})</strong>", page).group(1)
+assert code not in request(admin)
+request(entry, "POST", {"operation": "lookup", "code": "0" * 48}, form=True, status=404)
+assert "已接单" in request(entry, "POST", {"operation": "accept", "code": code}, form=True)
+assert "待确认" in request(entry, "POST", {"operation": "report", "code": code, "report": "隔离服务记录"}, form=True)
+request(entry, "POST", {"operation": "decline", "code": code}, status=409, form=True)
+job_id = re.search(r'name="assignment_id" value="([0-9]+)">\s*<p>' + assignment_title, request(admin)).group(1)
+request(admin, "POST", {"operation": "assignment_complete", "csrf": token, "assignment_id": job_id}, form=True)
+assert "已完成" in request(entry, "POST", {"operation": "lookup", "code": code}, form=True)
+print("PASS: coach dispatch, single-display code, acceptance, report, closure and Actions endpoints")
 request(admin, "POST", {**profile, "coach_id": coach_id}, form=True)
 assert coach_name not in request("/coaches.html")
 assert coach_name not in request("/ranking.html")
@@ -184,5 +209,13 @@ if district_password:
     page = request(district, "POST", {**profile, "csrf": district_token, "public_name": district_coach,
                                      "active": "1"}, form=True)
     assert district_coach in page and district_coach not in request("/coaches.html")
+    request(district, "POST", {"operation": "assignment_create", "csrf": district_token,
+                              "coach_id": coach_id, "assignment_title": "越区验收",
+                              "assignment_details": "隔离验收",
+                              "scheduled_at": future.strftime("%Y-%m-%dT%H:%M")},
+            status=404, form=True)
+    request(district, "POST", {"operation": "assignment_complete", "csrf": district_token,
+                              "assignment_id": job_id}, status=409, form=True)
+
     assert "高校 AI 体育" in request("/programs.php?channel=university")
     print("PASS: district login, cross-district read and write isolation, review gate and university catalog")

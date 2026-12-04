@@ -107,6 +107,11 @@ if (in_array($page, ['coaches', 'ranking'], true)) {
     $registry = $document->createElement('section');
     $registry->setAttribute('class', 'container section');
     $registry->appendChild($document->createElement('h3', $ranking ? '已核验指导员积分排行' : '已核验指导员名录'));
+    if (!$ranking) {
+        $entry = $document->createElement('a', '指导员接单');
+        $entry->setAttribute('href', '/assignment.php');
+        $registry->appendChild($entry);
+    }
     $records = publicCoaches($ranking);
     if (!$records) {
         $registry->appendChild($document->createElement('p', '暂无已核验记录。'));

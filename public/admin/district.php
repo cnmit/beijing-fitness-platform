@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2) . '/app.php';
 require dirname(__DIR__, 2) . '/coaches.php';
+require dirname(__DIR__, 2) . '/assignments.php';
+require dirname(__DIR__, 2) . '/services.php';
 
 header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
@@ -24,6 +26,8 @@ if (isset($_SESSION['district_user'], $_SESSION['login_at']) && time() - $_SESSI
         [$_SESSION['district_user']])->fetch(PDO::FETCH_ASSOC);
 }
 $message = '';
+$assignmentCode = $_SESSION['assignment_code'] ?? '';
+unset($_SESSION['assignment_code']);
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
@@ -45,6 +49,10 @@ try {
         } elseif ($action === 'logout') {
             $_SESSION = [];
             session_destroy();
+        } elseif ($action === 'assignment_create') {
+            $_SESSION['assignment_code'] = assignCoach($_POST, $account['district']);
+        } elseif (in_array($action, ['assignment_complete','assignment_cancel'], true)) {
+            manageAssignment(positiveId($_POST['assignment_id'] ?? null), $action, $account['district']);
         } elseif ($action === 'save_coach') {
             saveCoach($_POST, $account['district']);
         } elseif ($action === 'record_points') {
@@ -100,4 +108,9 @@ $profiles = $account ? query('SELECT * FROM coach_profiles WHERE district=? ORDE
 </details>
 <?php endforeach ?>
 <?php endif ?>
+<?php if ($account):
+    $assignable = array_filter($profiles, static fn(array $coach): bool => (bool)$coach['active']);
+    $assignments = assignmentsFor($account['district']);
+    require dirname(__DIR__, 2) . '/assignment-panel.php';
+endif ?>
 </main></body></html>
