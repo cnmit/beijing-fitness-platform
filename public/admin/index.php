@@ -53,6 +53,8 @@ try {
             recordCoachPoints($_POST);
         } elseif (in_array($operation, ['event_checkin','event_result'], true)) {
             recordEventProgress(positiveId($_POST['request_id'] ?? null), $operation, $_POST);
+        } elseif ($operation === 'create_venue') {
+            createVenueResource($_POST);
         } elseif ($operation === 'create_slot') {
             createSlot($_POST);
         } elseif ($operation === 'review_service') {
@@ -93,6 +95,10 @@ $articles = $loggedIn ? query('SELECT * FROM articles ORDER BY id DESC LIMIT 100
 $serviceRequests = $loggedIn ? query('SELECT r.id,r.applicant,r.state,s.title,s.starts_at,s.kind,e.checked_in_at,e.result_text FROM service_requests r JOIN service_slots s ON r.slot_id=s.id LEFT JOIN event_records e ON e.request_id=r.id ORDER BY r.id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
 $coachProfiles = $loggedIn ? query('SELECT * FROM coach_profiles ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
 $districtSummary = $loggedIn ? query('SELECT district,COUNT(*) AS active_coaches FROM coach_profiles WHERE active=TRUE GROUP BY district ORDER BY district')->fetchAll(PDO::FETCH_ASSOC) : [];
+$venues = $loggedIn ? query('SELECT id,name FROM venue_resources ORDER BY name')->fetchAll(PDO::FETCH_ASSOC) : [];
+$venueSchedule = $loggedIn ? query('SELECT v.name,s.title,p.starts_at,p.ends_at FROM venue_schedule p
+    JOIN venue_resources v ON p.venue_id=v.id JOIN service_slots s ON p.slot_id=s.id
+    WHERE p.ends_at>? ORDER BY p.starts_at LIMIT 100', [chinaNow()])->fetchAll(PDO::FETCH_ASSOC) : [];
 $serviceStates = ['pending'=>'待审核', 'approved'=>'已通过', 'rejected'=>'未通过', 'cancelled'=>'已取消'];
 $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发布', 'rejected' => '退回'];
 ?>
@@ -126,9 +132,27 @@ $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发
 <section class="section"><h2>赛事、场馆与党建活动</h2>
 <form method="post" class="card card-body">
 <input type="hidden" name="csrf" value="<?= $csrf ?>">
+<label>场馆资源名称 <input name="venue_name" required maxlength="180"></label>
+<button name="operation" value="create_venue">添加场馆资源</button>
+</form>
+<?php if ($venueSchedule): ?>
+<h3>场馆排期（北京时间）</h3>
+<ul><?php foreach ($venueSchedule as $entry): ?>
+<li><?= escape($entry['name'].' · '.$entry['title'].' · '.$entry['starts_at'].' 至 '.$entry['ends_at']) ?></li>
+<?php endforeach ?></ul>
+<?php endif ?>
+
+<form method="post" class="card card-body">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
 <p><label>类型 <select name="kind"><option value="event">赛事</option><option value="venue">场馆时段</option><option value="party">党建活动</option></select></label></p>
 <p><label>名称 <input name="title" required maxlength="180"></label></p>
 <p><label>开始时间（北京时间） <input name="starts_at" type="datetime-local" required></label></p>
+<p><label>场馆资源（仅场馆时段） <select name="venue_id"><option value="">请选择</option>
+<?php foreach ($venues as $venue): ?>
+<option value="<?= (int)$venue['id'] ?>"><?= escape($venue['name']) ?></option>
+<?php endforeach ?>
+</select></label></p>
+<p><label>结束时间（仅场馆时段） <input name="ends_at" type="datetime-local"></label></p>
 <p><label>可批准名额 <input name="capacity" type="number" min="1" max="100000" required></label></p>
 <button class="btn" name="operation" value="create_slot">开放报名或预约</button></form>
 <?php foreach ($serviceRequests as $service): ?>

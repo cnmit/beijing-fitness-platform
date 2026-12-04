@@ -12,7 +12,9 @@ if (!in_array($kind, ['event', 'venue', 'party'], true)) {
     exit('找不到业务类型。');
 }
 $title = ['event'=>'赛事报名', 'venue'=>'场馆预约', 'party'=>'党建与全民健身活动'][$kind];
-$available = query("SELECT s.id,s.title,s.starts_at FROM service_slots s LEFT JOIN party_activity_slots p ON p.slot_id=s.id
+$available = query("SELECT s.id,s.title,s.starts_at,v.name AS venue_name,vs.ends_at FROM service_slots s
+    LEFT JOIN party_activity_slots p ON p.slot_id=s.id LEFT JOIN venue_schedule vs ON vs.slot_id=s.id
+    LEFT JOIN venue_resources v ON v.id=vs.venue_id
     WHERE CASE WHEN p.slot_id IS NULL THEN s.kind ELSE 'party' END=? AND s.starts_at>? ORDER BY s.starts_at LIMIT 100",
     [$kind, chinaNow()])->fetchAll(PDO::FETCH_ASSOC);
 $message = '';
@@ -59,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <form method="post" class="card card-body">
 <p><label>活动或时段 <select name="slot_id" required>
 <?php foreach ($available as $slot): ?>
-<option value="<?= (int)$slot['id'] ?>"><?= escape($slot['title'] . ' · ' . $slot['starts_at']) ?></option>
+<option value="<?= (int)$slot['id'] ?>"><?= escape($slot['title'] . ' · ' . $slot['starts_at'] . ($slot['ends_at'] ? ' 至 ' . $slot['ends_at'] . ' · ' . $slot['venue_name'] : '')) ?></option>
 <?php endforeach ?>
 </select></label></p>
 <p><label>申请人姓名 <input name="applicant" required maxlength="80"></label></p>

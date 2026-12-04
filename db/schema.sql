@@ -97,3 +97,18 @@ CREATE TABLE IF NOT EXISTS party_activity_slots (
     slot_id BIGINT UNSIGNED PRIMARY KEY,
     FOREIGN KEY (slot_id) REFERENCES service_slots(id)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS venue_resources (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(180) NOT NULL UNIQUE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS venue_schedule (
+    slot_id BIGINT UNSIGNED PRIMARY KEY,
+    venue_id BIGINT UNSIGNED NOT NULL,
+    starts_at DATETIME NOT NULL,
+    ends_at DATETIME NOT NULL,
+    FOREIGN KEY (slot_id) REFERENCES service_slots(id),
+    FOREIGN KEY (venue_id) REFERENCES venue_resources(id),
+    INDEX (venue_id, starts_at)
+) ENGINE=InnoDB;

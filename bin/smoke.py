@@ -92,9 +92,23 @@ print("PASS: legacy routes, API auth, draft/edit/review, stale version, CSRF, pu
 for kind in ("event", "venue", "party"):
     slot_title = "隔离业务验收 " + uuid.uuid4().hex
     future = datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(days=3)
-    request(admin, "POST", {"operation": "create_slot", "csrf": token, "kind": kind,
-                           "title": slot_title, "starts_at": future.strftime("%Y-%m-%dT%H:%M"),
-                           "capacity": 1}, form=True)
+    slot = {"operation": "create_slot", "csrf": token, "kind": kind,
+            "title": slot_title, "starts_at": future.strftime("%Y-%m-%dT%H:%M"), "capacity": 1}
+    if kind == "venue":
+        venue_name = "隔离场馆资源验收 " + uuid.uuid4().hex
+        panel = request(admin, "POST", {"operation": "create_venue", "csrf": token,
+                                       "venue_name": venue_name}, form=True)
+        venue_id = re.search(r'<option value="([0-9]+)">' + venue_name, panel).group(1)
+        end = (future + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+        slot.update(venue_id=venue_id, ends_at=end)
+        request(admin, "POST", {**slot, "ends_at": slot["starts_at"]}, form=True, status=422)
+    request(admin, "POST", slot, form=True)
+    if kind == "venue":
+        request(admin, "POST", {**slot, "title": slot_title + " 重叠"}, form=True, status=409)
+        adjacent = {**slot, "title": slot_title + " 相邻", "starts_at": end,
+                    "ends_at": (future + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")}
+        request(admin, "POST", adjacent, form=True)
+        assert venue_name in request("/service.php?kind=venue")
     service = "/service.php?kind=" + kind
     slot_id = re.search(r'<option value="(\d+)">' + slot_title, request(service)).group(1)
     codes = []

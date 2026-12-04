@@ -19,10 +19,33 @@ function createSlot(array $input): void
         throw new DomainException('请输入有效的业务类型、未来时间和名额。', 422);
     }
     $title = textField($input, 'title', 180);
+    $venue = null;
+    $end = null;
+    if ($kind === 'venue') {
+        $venue = positiveId($input['venue_id'] ?? null);
+        $endInput = textField($input, 'ends_at', 16);
+        $end = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $endInput, new DateTimeZone('Asia/Shanghai'));
+        if (!$end || $end->format('Y-m-d\TH:i') !== $endInput || $end <= $date) {
+            throw new DomainException('场馆结束时间须晚于开始时间。', 422);
+        }
+    }
     db()->beginTransaction();
     try {
+        if ($venue !== null) {
+            if (!query('SELECT id FROM venue_resources WHERE id=? FOR UPDATE', [$venue])->fetchColumn()) {
+                throw new DomainException('场馆资源不存在。', 422);
+            }
+            if (query('SELECT slot_id FROM venue_schedule WHERE venue_id=? AND starts_at<? AND ends_at>? LIMIT 1 FOR UPDATE',
+                [$venue, $end->format('Y-m-d H:i:s'), $date->format('Y-m-d H:i:s')])->fetchColumn()) {
+                throw new DomainException('该场馆已有重叠时段。', 409);
+            }
+        }
         query('INSERT INTO service_slots (kind,title,starts_at,capacity) VALUES (?,?,?,?)',
             [$kind === 'party' ? 'event' : $kind, $title, $date->format('Y-m-d H:i:s'), $capacity]);
+        if ($venue !== null) {
+            query('INSERT INTO venue_schedule (slot_id,venue_id,starts_at,ends_at) VALUES (?,?,?,?)',
+                [db()->lastInsertId(), $venue, $date->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s')]);
+        }
         if ($kind === 'party') {
             query('INSERT INTO party_activity_slots (slot_id) VALUES (?)', [db()->lastInsertId()]);
         }
@@ -104,6 +127,18 @@ function recordEventProgress(int $requestId, string $action, array $input): void
         db()->commit();
     } catch (Throwable $error) {
         db()->rollBack();
+        throw $error;
+    }
+}
+
+function createVenueResource(array $input): void
+{
+    try {
+        query('INSERT INTO venue_resources (name) VALUES (?)', [textField($input, 'venue_name', 180)]);
+    } catch (PDOException $error) {
+        if (($error->errorInfo[1] ?? null) === 1062) {
+            throw new DomainException('该场馆资源已存在。', 409);
+        }
         throw $error;
     }
 }
