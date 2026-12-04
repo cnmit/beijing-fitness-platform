@@ -80,6 +80,15 @@ $notice->setAttribute('class', 'container section');
 $notice->setAttribute('role', 'note');
 $header = $xpath->query('//header')->item(0);
 $body->insertBefore($notice, $header->nextSibling);
+foreach (['party'=>'党建与全民健身','university'=>'高校 AI 体育'] as $slug => $label) {
+    $nav = $xpath->query('//header//nav')->item(0);
+    if ($nav) {
+        $link = $document->createElement('a', $label);
+        $link->setAttribute('href', '/programs.php?channel=' . $slug);
+        $nav->appendChild($link);
+    }
+}
+
 if (in_array($page, ['events', 'venues', 'signup'], true)) {
     $serviceLink = $document->createElement('a', $page === 'venues' ? '查看开放时段并预约' : '查看开放赛事并报名');
     $serviceLink->setAttribute('class', 'btn');

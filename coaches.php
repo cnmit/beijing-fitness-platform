@@ -6,9 +6,9 @@ const DISTRICTS = [
     '通州区', '顺义区', '昌平区', '大兴区', '怀柔区', '平谷区', '密云区', '延庆区',
 ];
 
-function saveCoach(array $input): void
+function saveCoach(array $input, ?string $scope = null): void
 {
-    $district = textField($input, 'district', 20);
+    $district = $scope ?? textField($input, 'district', 20);
     if (!in_array($district, DISTRICTS, true)) {
         throw new DomainException('请选择有效的行政区。', 422);
     }
@@ -17,14 +17,23 @@ function saveCoach(array $input): void
         (int)(($input['active'] ?? '') === '1'),
     ];
     if (isset($input['coach_id'])) {
-        query('UPDATE coach_profiles SET public_name=?, district=?, specialty=?, active=? WHERE id=?',
-            [...$fields, positiveId($input['coach_id'])]);
+        $id = positiveId($input['coach_id']);
+        if ($scope === null) {
+            query('UPDATE coach_profiles SET public_name=?,district=?,specialty=?,active=? WHERE id=?', [...$fields, $id]);
+        } elseif (query('UPDATE coach_profiles SET public_name=?,specialty=?,active=FALSE WHERE id=? AND district=?',
+            [$fields[0], $fields[2], $id, $scope])->rowCount() === 0
+            && !query('SELECT id FROM coach_profiles WHERE id=? AND district=?', [$id, $scope])->fetchColumn()) {
+            throw new DomainException('找不到本区指导员。', 404);
+        }
         return;
+    }
+    if ($scope !== null) {
+        $fields[3] = 0;
     }
     query('INSERT INTO coach_profiles (public_name,district,specialty,active) VALUES (?,?,?,?)', $fields);
 }
 
-function recordCoachPoints(array $input): void
+function recordCoachPoints(array $input, ?string $scope = null): void
 {
     $coach = positiveId($input['coach_id'] ?? null);
     $reference = textField($input, 'reference_code', 80);
@@ -35,8 +44,14 @@ function recordCoachPoints(array $input): void
         throw new DomainException('请输入非零积分和有效的业务编号。', 422);
     }
     try {
-        if (query('INSERT INTO coach_points (coach_id,reference_code,delta,reason)
-            SELECT id,?,?,? FROM coach_profiles WHERE id=?', [$reference, $delta, $reason, $coach])->rowCount() !== 1) {
+        $sql = 'INSERT INTO coach_points (coach_id,reference_code,delta,reason)
+            SELECT id,?,?,? FROM coach_profiles WHERE id=?';
+        $params = [$reference, $delta, $reason, $coach];
+        if ($scope !== null) {
+            $sql .= ' AND district=?';
+            $params[] = $scope;
+        }
+        if (query($sql, $params)->rowCount() !== 1) {
             throw new DomainException('指导员不存在。', 404);
         }
     } catch (PDOException $error) {

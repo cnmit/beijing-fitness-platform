@@ -51,6 +51,8 @@ try {
             saveCoach($_POST);
         } elseif ($operation === 'record_points') {
             recordCoachPoints($_POST);
+        } elseif (in_array($operation, ['event_checkin','event_result'], true)) {
+            recordEventProgress(positiveId($_POST['request_id'] ?? null), $operation, $_POST);
         } elseif ($operation === 'create_slot') {
             createSlot($_POST);
         } elseif ($operation === 'review_service') {
@@ -88,7 +90,7 @@ $csrf = escape($_SESSION['csrf']);
 $categories = $loggedIn ? categories() : [];
 $settings = $loggedIn ? settings() : [];
 $articles = $loggedIn ? query('SELECT * FROM articles ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
-$serviceRequests = $loggedIn ? query('SELECT r.id,r.applicant,r.state,s.title,s.starts_at FROM service_requests r JOIN service_slots s ON r.slot_id=s.id ORDER BY r.id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
+$serviceRequests = $loggedIn ? query('SELECT r.id,r.applicant,r.state,s.title,s.starts_at,s.kind,e.checked_in_at,e.result_text FROM service_requests r JOIN service_slots s ON r.slot_id=s.id LEFT JOIN event_records e ON e.request_id=r.id ORDER BY r.id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
 $coachProfiles = $loggedIn ? query('SELECT * FROM coach_profiles ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
 $districtSummary = $loggedIn ? query('SELECT district,COUNT(*) AS active_coaches FROM coach_profiles WHERE active=TRUE GROUP BY district ORDER BY district')->fetchAll(PDO::FETCH_ASSOC) : [];
 $serviceStates = ['pending'=>'待审核', 'approved'=>'已通过', 'rejected'=>'未通过', 'cancelled'=>'已取消'];
@@ -100,7 +102,7 @@ $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发
 <title>运营后台</title><link rel="stylesheet" href="/assets/style.css"></head>
 <body><main class="container section">
 <h1>北京市全民健身公共服务管理平台 · 运营后台</h1>
-<p><a href="/">返回首页</a></p>
+<p><a href="/">返回首页</a> · <a href="/admin/district.php">区级工作人员入口</a></p>
 <?php if ($errorMessage !== ''): ?><p role="alert"><?= escape($errorMessage) ?></p><?php endif ?>
 <?php if (!$loggedIn): ?>
 <form method="post" class="card card-body">
@@ -121,10 +123,10 @@ $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发
 <?php endforeach ?>
 <button class="btn" name="operation" value="settings">保存网站设置</button>
 </form></section>
-<section class="section"><h2>赛事报名和场馆预约</h2>
+<section class="section"><h2>赛事、场馆与党建活动</h2>
 <form method="post" class="card card-body">
 <input type="hidden" name="csrf" value="<?= $csrf ?>">
-<p><label>类型 <select name="kind"><option value="event">赛事</option><option value="venue">场馆时段</option></select></label></p>
+<p><label>类型 <select name="kind"><option value="event">赛事</option><option value="venue">场馆时段</option><option value="party">党建活动</option></select></label></p>
 <p><label>名称 <input name="title" required maxlength="180"></label></p>
 <p><label>开始时间（北京时间） <input name="starts_at" type="datetime-local" required></label></p>
 <p><label>可批准名额 <input name="capacity" type="number" min="1" max="100000" required></label></p>
@@ -138,9 +140,20 @@ $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发
 <?php if ($service['state'] === 'pending'): ?>
 <button name="decision" value="approved">通过</button> <button name="decision" value="rejected">拒绝</button>
 <?php elseif ($service['state'] === 'approved'): ?>
-<button name="decision" value="cancelled">取消</button>
+<?php if (!$service['checked_in_at']): ?><button name="decision" value="cancelled">取消</button><?php endif ?>
 <?php endif ?>
 </form>
+<?php if ($service['kind'] === 'event' && $service['state'] === 'approved'): ?>
+<form method="post" class="card card-body">
+<input type="hidden" name="csrf" value="<?= $csrf ?>">
+<input type="hidden" name="request_id" value="<?= (int)$service['id'] ?>">
+<?php if ($service['checked_in_at']): ?>
+<p>已签到 <?= escape($service['checked_in_at']) ?></p>
+<label>成绩 <input name="result_text" required maxlength="160" value="<?= escape($service['result_text'] ?? '') ?>"></label>
+<button name="operation" value="event_result">保存成绩</button>
+<?php else: ?><button name="operation" value="event_checkin">登记签到</button><?php endif ?>
+</form>
+<?php endif ?>
 <?php endforeach ?>
 </section>
 <section class="section"><h2>指导员档案与积分台账</h2>

@@ -78,3 +78,22 @@ CREATE TABLE IF NOT EXISTS coach_points (
     FOREIGN KEY (coach_id) REFERENCES coach_profiles(id),
     UNIQUE (coach_id, reference_code)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS event_records (
+    request_id BIGINT UNSIGNED PRIMARY KEY,
+    checked_in_at DATETIME NOT NULL,
+    result_text VARCHAR(160) NULL,
+    FOREIGN KEY (request_id) REFERENCES service_requests(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS district_staff (
+    username VARCHAR(64) PRIMARY KEY,
+    district VARCHAR(20) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS party_activity_slots (
+    slot_id BIGINT UNSIGNED PRIMARY KEY,
+    FOREIGN KEY (slot_id) REFERENCES service_slots(id)
+) ENGINE=InnoDB;

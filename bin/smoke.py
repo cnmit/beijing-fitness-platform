@@ -89,7 +89,7 @@ request(admin, "POST", {"operation": "settings", "csrf": token}, form=True)
 assert title not in request("/")
 print("PASS: legacy routes, API auth, draft/edit/review, stale version, CSRF, publish/withdraw, and site settings")
 
-for kind in ("event", "venue"):
+for kind in ("event", "venue", "party"):
     slot_title = "隔离业务验收 " + uuid.uuid4().hex
     future = datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(days=3)
     request(admin, "POST", {"operation": "create_slot", "csrf": token, "kind": kind,
@@ -116,7 +116,20 @@ for kind in ("event", "venue"):
                             "request_id": request_ids[0]}, form=True)
     assert "已取消" in request(service, "POST", lookup, form=True)
     request(admin, "POST", {**decision, "request_id": request_ids[1]}, form=True)
-print("PASS: event registration and venue booking, private lookup, approval, capacity, cancellation")
+    if kind in ("event", "party"):
+        event = {"csrf": token, "request_id": request_ids[1]}
+        result = {**event, "operation": "event_result", "result_text": "完成验收"}
+        request(admin, "POST", result, status=409, form=True)
+        request(admin, "POST", {**event, "operation": "event_checkin"}, form=True)
+        request(admin, "POST", result, form=True)
+        receipt = request(service, "POST", {"operation": "lookup", "lookup": codes[1]}, form=True)
+        assert "已签到" in receipt and "完成验收" in receipt
+        request(admin, "POST", {**decision, "decision": "cancelled", "request_id": request_ids[1]},
+                status=409, form=True)
+    if kind == "party":
+        assert slot_title not in request("/service.php?kind=event")
+        assert "活动报名与查询" in request("/programs.php?channel=party")
+print("PASS: event, venue and party intake, capacity, cancellation, attendance and results")
 
 coach_name = "隔离指导员验收 " + uuid.uuid4().hex
 profile = {"operation": "save_coach", "csrf": token, "public_name": coach_name,
@@ -141,3 +154,21 @@ request(admin, "POST", {**profile, "coach_id": coach_id}, form=True)
 assert coach_name not in request("/coaches.html")
 assert coach_name not in request("/ranking.html")
 print("PASS: coach profile publication, points ledger, duplicate prevention, reversal and district totals")
+
+district_password = os.getenv("FITNESS_TEST_DISTRICT_PASSWORD")
+if district_password:
+    district = "/admin/district.php"
+    login = request(district)
+    panel = request(district, "POST", {"operation": "login", "csrf": csrf(login),
+                    "username": "isolated-qa-district", "password": district_password}, form=True)
+    district_token = csrf(panel)
+    assert "朝阳区工作人员" in panel and coach_name not in panel
+    attempt = {**profile, "csrf": district_token, "coach_id": coach_id, "active": "1"}
+    request(district, "POST", attempt, status=404, form=True)
+    request(district, "POST", {**points, "csrf": district_token}, status=404, form=True)
+    district_coach = "隔离指导员验收 " + uuid.uuid4().hex
+    page = request(district, "POST", {**profile, "csrf": district_token, "public_name": district_coach,
+                                     "active": "1"}, form=True)
+    assert district_coach in page and district_coach not in request("/coaches.html")
+    assert "高校 AI 体育" in request("/programs.php?channel=university")
+    print("PASS: district login, cross-district read and write isolation, review gate and university catalog")

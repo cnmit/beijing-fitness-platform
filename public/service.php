@@ -7,12 +7,13 @@ header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
 header('X-Content-Type-Options: nosniff');
 $kind = $_GET['kind'] ?? 'event';
-if (!in_array($kind, ['event', 'venue'], true)) {
+if (!in_array($kind, ['event', 'venue', 'party'], true)) {
     http_response_code(404);
     exit('找不到业务类型。');
 }
-$title = $kind === 'event' ? '赛事报名' : '场馆预约';
-$available = query('SELECT id,title,starts_at FROM service_slots WHERE kind=? AND starts_at>? ORDER BY starts_at LIMIT 100',
+$title = ['event'=>'赛事报名', 'venue'=>'场馆预约', 'party'=>'党建与全民健身活动'][$kind];
+$available = query("SELECT s.id,s.title,s.starts_at FROM service_slots s LEFT JOIN party_activity_slots p ON p.slot_id=s.id
+    WHERE CASE WHEN p.slot_id IS NULL THEN s.kind ELSE 'party' END=? AND s.starts_at>? ORDER BY s.starts_at LIMIT 100",
     [$kind, chinaNow()])->fetchAll(PDO::FETCH_ASSOC);
 $message = '';
 $code = '';
@@ -23,13 +24,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!is_string($lookup) || !preg_match('/^[a-f0-9]{48}$/D', $lookup)) {
                 throw new DomainException('请输入有效的查询码。', 422);
             }
-            $row = query('SELECT r.state, s.title FROM service_requests r JOIN service_slots s ON r.slot_id=s.id
-                WHERE r.lookup_hash=? AND s.kind=?', [hash('sha256', $lookup), $kind])->fetch(PDO::FETCH_ASSOC);
+            $row = query("SELECT r.state,s.title,e.checked_in_at,e.result_text FROM service_requests r
+                JOIN service_slots s ON r.slot_id=s.id LEFT JOIN event_records e ON e.request_id=r.id
+                LEFT JOIN party_activity_slots p ON p.slot_id=s.id
+                WHERE r.lookup_hash=? AND CASE WHEN p.slot_id IS NULL THEN s.kind ELSE 'party' END=?", [hash('sha256', $lookup), $kind])->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
                 throw new DomainException('未找到申请。', 404);
             }
             $states = ['pending'=>'待审核', 'approved'=>'已通过', 'rejected'=>'未通过', 'cancelled'=>'已取消'];
             $message = $row['title'] . ' · ' . $states[$row['state']];
+            if ($row['checked_in_at']) {
+                $message .= ' · 已签到 ' . $row['checked_in_at'];
+            }
+            if ($row['result_text'] !== null) {
+                $message .= ' · 成绩 ' . $row['result_text'];
+            }
         } else {
             $code = serviceRequest($_POST, $kind);
             $message = '申请已提交，等待审核。请保存查询码。';
@@ -45,6 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body><main class="container section"><p><a href="/">返回首页</a></p><h1><?= escape($title) ?></h1>
 <?php if ($message !== ''): ?><p role="status"><?= escape($message) ?></p><?php endif ?>
 <?php if ($code !== ''): ?><p><strong><?= escape($code) ?></strong></p><?php endif ?>
+<?php if ($kind === 'party'): ?><p><a href="/programs.php?channel=party">查看党建活动公告</a></p><?php endif ?>
 <?php if ($available): ?>
 <form method="post" class="card card-body">
 <p><label>活动或时段 <select name="slot_id" required>

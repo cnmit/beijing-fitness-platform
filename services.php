@@ -14,12 +14,23 @@ function createSlot(array $input): void
     $date = is_string($start)
         ? DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $start, new DateTimeZone('Asia/Shanghai'))
         : false;
-    if (!in_array($kind, ['event', 'venue'], true) || $capacity > 100000
+    if (!in_array($kind, ['event', 'venue', 'party'], true) || $capacity > 100000
         || !$date || $date->format('Y-m-d\TH:i') !== $start || $date->format('Y-m-d H:i:s') <= chinaNow()) {
         throw new DomainException('请输入有效的业务类型、未来时间和名额。', 422);
     }
-    query('INSERT INTO service_slots (kind,title,starts_at,capacity) VALUES (?,?,?,?)',
-        [$kind, textField($input, 'title', 180), $date->format('Y-m-d H:i:s'), $capacity]);
+    $title = textField($input, 'title', 180);
+    db()->beginTransaction();
+    try {
+        query('INSERT INTO service_slots (kind,title,starts_at,capacity) VALUES (?,?,?,?)',
+            [$kind === 'party' ? 'event' : $kind, $title, $date->format('Y-m-d H:i:s'), $capacity]);
+        if ($kind === 'party') {
+            query('INSERT INTO party_activity_slots (slot_id) VALUES (?)', [db()->lastInsertId()]);
+        }
+        db()->commit();
+    } catch (Throwable $error) {
+        db()->rollBack();
+        throw $error;
+    }
 }
 
 function serviceRequest(array $input, string $kind): string
@@ -27,8 +38,9 @@ function serviceRequest(array $input, string $kind): string
     $slot = positiveId($input['slot_id'] ?? null);
     $name = textField($input, 'applicant', 80);
     $code = bin2hex(random_bytes(24));
-    $result = query('INSERT INTO service_requests (slot_id,applicant,lookup_hash)
-        SELECT id,?,? FROM service_slots WHERE id=? AND kind=? AND starts_at>?',
+    $result = query("INSERT INTO service_requests (slot_id,applicant,lookup_hash)
+        SELECT s.id,?,? FROM service_slots s LEFT JOIN party_activity_slots p ON p.slot_id=s.id
+        WHERE s.id=? AND CASE WHEN p.slot_id IS NULL THEN s.kind ELSE 'party' END=? AND s.starts_at>?",
         [$name, hash('sha256', $code), $slot, $kind, chinaNow()]);
     if ($result->rowCount() !== 1) {
         throw new DomainException('此活动或场馆时段已结束或不存在。', 409);
@@ -57,7 +69,38 @@ function reviewServiceRequest(int $id, string $newState): void
                 throw new DomainException('时段已结束或名额已满。', 409);
             }
         }
+        if ($newState === 'cancelled' && query('SELECT request_id FROM event_records WHERE request_id=?', [$id])->fetchColumn()) {
+            throw new DomainException('已签到的赛事报名不能取消。', 409);
+        }
         query('UPDATE service_requests SET state=? WHERE id=?', [$newState, $id]);
+        db()->commit();
+    } catch (Throwable $error) {
+        db()->rollBack();
+        throw $error;
+    }
+}
+
+function recordEventProgress(int $requestId, string $action, array $input): void
+{
+    db()->beginTransaction();
+    try {
+        $request = query(
+            'SELECT r.state,s.kind FROM service_requests r JOIN service_slots s ON s.id=r.slot_id WHERE r.id=? FOR UPDATE',
+            [$requestId]
+        )->fetch(PDO::FETCH_ASSOC);
+        if (!$request || $request['state'] !== 'approved' || $request['kind'] !== 'event') {
+            throw new DomainException('只有已通过的赛事报名可以登记签到和成绩。', 409);
+        }
+        if ($action === 'event_checkin') {
+            query('INSERT INTO event_records (request_id,checked_in_at) VALUES (?,?) ON DUPLICATE KEY UPDATE request_id=request_id',
+                [$requestId, chinaNow()]);
+        } else {
+            if (!query('SELECT request_id FROM event_records WHERE request_id=?', [$requestId])->fetchColumn()) {
+                throw new DomainException('请先登记签到。', 409);
+            }
+            query('UPDATE event_records SET result_text=? WHERE request_id=?',
+                [textField($input, 'result_text', 160), $requestId]);
+        }
         db()->commit();
     } catch (Throwable $error) {
         db()->rollBack();
