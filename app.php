@@ -7,8 +7,12 @@ function db(): PDO
     if (!$connection) {
         $host = getenv('FITNESS_DB_HOST') ?: '127.0.0.1';
         $port = (int)(getenv('FITNESS_DB_PORT') ?: 3306);
+        $database = getenv('FITNESS_DB_NAME') ?: 'beijing_fitness';
+        if (!preg_match('/^[A-Za-z0-9_]+$/D', $database)) {
+            throw new RuntimeException('Invalid database name');
+        }
         $connection = new PDO(
-            "mysql:host=$host;port=$port;dbname=beijing_fitness;charset=utf8mb4",
+            "mysql:host=$host;port=$port;dbname=$database;charset=utf8mb4",
             getenv('FITNESS_DB_USER'),
             getenv('FITNESS_DB_PASSWORD'),
             [PDO::ATTR_EMULATE_PREPARES => false]
