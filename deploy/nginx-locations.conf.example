@@ -1,0 +1,27 @@
+# Include inside the existing HTTPS server block after backing it up.
+# Replace the release directory and PHP-FPM socket with verified server values.
+# Remove conflicting generic PHP/rewrite locations before including.
+root /www/wwwroot/ns-php/current/public;
+index index.php;
+location = / { try_files /__no_static_home__ @fitness_front; }
+location ~ ^/(index|events|venues|guidance|coaches|ranking|signup)\.html$ {
+    try_files /__no_static_page__ @fitness_front;
+}
+location @fitness_front {
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+    fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+}
+location ~ ^/admin(?:/|/index\.html)?$ { return 302 /admin/index.php; }
+location ~ ^/(?:admin/(?:index|district)|actions/(?:categories|articles)|api|service|programs|assignment)\.php$ {
+    try_files $uri =404;
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+    fastcgi_param HTTP_AUTHORIZATION $http_authorization;
+    fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+}
+location /assets/ { try_files $uri =404; }
+location ~ /\. { deny all; }
+location / { return 404; }
+# Configure login/API rate limits in the parent http/server configuration before release.
+# Keep credentials in the dedicated PHP-FPM pool environment, not in this public repository.
