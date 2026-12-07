@@ -76,15 +76,21 @@ foreach ($xpath->query('//form') as $form) {
 }
 $body = $xpath->query('//body')->item(0);
 $notice = $document->createElement('p', '原站演示内容 · 现有统计、活动、场馆和积分样例均未核验。实际开放时段以业务申请页为准。');
-$notice->setAttribute('class', 'container section');
+$notice->setAttribute('class', $page === 'index' ? 'container' : 'container section');
 $notice->setAttribute('role', 'note');
 $header = $xpath->query('//header')->item(0);
-$body->insertBefore($notice, $header->nextSibling);
+$originalFooter = $xpath->query('//footer')->item(0);
+if ($page === 'index' && $originalFooter) {
+    $body->insertBefore($notice, $originalFooter);
+} else {
+    $body->insertBefore($notice, $header->nextSibling);
+}
 foreach (['party'=>'党建与全民健身','university'=>'高校 AI 体育'] as $slug => $label) {
-    $nav = $xpath->query('//header//nav')->item(0);
+    $nav = $notice;
     if ($nav) {
         $link = $document->createElement('a', $label);
         $link->setAttribute('href', '/programs.php?channel=' . $slug);
+        $nav->appendChild($document->createTextNode(' · '));
         $nav->appendChild($link);
     }
 }
