@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import time
 import urllib.request
 import urllib.error
 
@@ -59,13 +60,22 @@ def backup(old, credentials):
     (destination / 'sha256.json').write_text(json.dumps(hashes, indent=2))
     return destination
 
+def open_health(url):
+    for attempt in range(6):
+        try:
+            return urllib.request.urlopen(url, timeout=20)
+        except (urllib.error.URLError, OSError):
+            if attempt == 5:
+                raise
+            time.sleep(0.5)
+
 def health(sha):
     for path in ['/', '/events.html', '/venues.html', '/guidance.html', '/coaches.html',
                  '/ranking.html', '/signup.html', '/admin/index.php', '/actions/openapi.json']:
-        with urllib.request.urlopen(DOMAIN + path, timeout=20) as response:
+        with open_health(DOMAIN + path) as response:
             assert response.status == 200, path
             response.read()
-    with urllib.request.urlopen(DOMAIN + '/release.json?sha=' + sha, timeout=20) as response:
+    with open_health(DOMAIN + '/release.json?sha=' + sha) as response:
         assert json.load(response)['sha'] == sha, 'Release marker mismatch'
     try:
         urllib.request.urlopen(DOMAIN + '/actions/categories.php', timeout=20)
@@ -90,7 +100,11 @@ def main():
         raw = fetch('https://api.github.com/repos/' + REPOSITORY + '/tarball/' + sha)
         target.mkdir(mode=0o755)
         with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
+            total_size = 0
             for member in archive:
+                total_size += member.size
+                if total_size > 100 * 1024 * 1024:
+                    raise RuntimeError('Expanded archive exceeded size limit')
                 parts = pathlib.PurePosixPath(member.name).parts[1:]
                 if not parts:
                     continue
