@@ -17,6 +17,14 @@ $available = query("SELECT s.id,s.title,s.starts_at,v.name AS venue_name,vs.ends
     LEFT JOIN venue_resources v ON v.id=vs.venue_id
     WHERE CASE WHEN p.slot_id IS NULL THEN s.kind ELSE 'party' END=? AND s.starts_at>? ORDER BY s.starts_at LIMIT 100",
     [$kind, chinaNow()])->fetchAll(PDO::FETCH_ASSOC);
+$browser = $_COOKIE['fitness_signup'] ?? '';
+if (!is_string($browser) || !preg_match('/^[a-f0-9]{64}$/D', $browser)) {
+    $browser = bin2hex(random_bytes(32));
+    setcookie('fitness_signup', $browser, [
+        'path'=>'/service.php', 'secure'=>getenv('FITNESS_LOCAL_HTTP') !== '1',
+        'httponly'=>true, 'samesite'=>'Strict',
+    ]);
+}
 $message = '';
 $code = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -42,8 +50,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $message .= ' · 成绩 ' . $row['result_text'];
             }
         } else {
-            $code = serviceRequest($_POST, $kind);
-            $message = '申请已提交，等待审核。请保存查询码。';
+            if (!isset($_COOKIE['fitness_signup']) || $_COOKIE['fitness_signup'] !== $browser) {
+                throw new DomainException('请重新打开报名页并允许使用 Cookie。', 422);
+            }
+            $code = serviceRequest($_POST, $kind, $browser, $_SERVER['REMOTE_ADDR'] ?? '');
+            $message = '已找到您的申请，请保存查询码查看当前状态。';
         }
     } catch (DomainException $error) {
         http_response_code($error->getCode());
@@ -59,6 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <?php if ($kind === 'party'): ?><p><a href="/programs.php?channel=party">查看党建活动公告</a></p><?php endif ?>
 <?php if ($available): ?>
 <form method="post" class="card card-body">
+<input type="hidden" name="form_id" value="<?= bin2hex(random_bytes(16)) ?>">
 <p><label>活动或时段 <select name="slot_id" required>
 <?php foreach ($available as $slot): ?>
 <option value="<?= (int)$slot['id'] ?>"><?= escape($slot['title'] . ' · ' . $slot['starts_at'] . ($slot['ends_at'] ? ' 至 ' . $slot['ends_at'] . ' · ' . $slot['venue_name'] : '')) ?></option>

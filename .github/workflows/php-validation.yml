@@ -49,6 +49,7 @@ jobs:
       - name: Validate existing business workflows and MCP
         run: |
           python3 bin/smoke.py
+          FITNESS_QUEUE_FIXTURE=1 php bin/signup-queue-test.php
           python3 bin/mcp-smoke.py
           python3 bin/mcp-sdk-smoke.py
       - name: PHP log on failure
