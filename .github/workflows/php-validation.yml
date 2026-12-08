@@ -29,7 +29,7 @@ jobs:
       FITNESS_TEST_URL: http://127.0.0.1:18086
       FITNESS_TEST_TOKEN: fixture_content_token_123456789012345678901234567890
       FITNESS_TEST_ADMIN_PASSWORD: fixture-reviewer-password
-      FITNESS_MCP_TEST_PATH: /_mcp_ci
+      FITNESS_MCP_TEST_PATH: /api.php?resource=mcp
     steps:
       - uses: actions/checkout@v4
       - name: Check PHP extensions and syntax
@@ -42,7 +42,7 @@ jobs:
           php -r 'echo "FITNESS_ADMIN_PASSWORD_HASH=".password_hash(getenv("FITNESS_TEST_ADMIN_PASSWORD"),PASSWORD_DEFAULT).PHP_EOL;echo "FITNESS_API_TOKEN_SHA256=".hash("sha256",getenv("FITNESS_TEST_TOKEN")).PHP_EOL;' >> "$GITHUB_ENV"
       - name: Start fixture server
         run: |
-          php -S 127.0.0.1:18086 -t public .github/mcp-ci-router.php > /tmp/ns-php.log 2>&1 &
+          php -S 127.0.0.1:18086 -t public router.php > /tmp/ns-php.log 2>&1 &
           python3 -c 'import time,urllib.request; time.sleep(2); urllib.request.urlopen("http://127.0.0.1:18086/").read()'
       - name: Validate existing business workflows and MCP
         run: |
