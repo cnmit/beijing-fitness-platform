@@ -49,3 +49,14 @@
 ## ChatGPT Actions 配置
 
 将 `docs/chatgpt-actions.openapi.json` 导入 Actions，认证类型选 API Key，方式选 Bearer。使用独立内容令牌，服务端只配置 `FITNESS_API_TOKEN_SHA256`。测试环境请在导入前修改架构内的服务器域名。Actions 只能查询、创建草稿、修改和提交人工审核。内容发布须由后台审核员执行。
+
+## ChatGPT 私有内容插件
+
+已创建的私有插件：[全民健身网站内容助手](https://chatgpt.com/plugins/plugins_6b179592c0b48191bc48388f93363c00)。
+
+连接地址为 `https://ns.315credit.org/api.php?resource=mcp`，使用 Streamable HTTP 和 Bearer 认证。
+插件配置和源码位于 `integrations/chatgpt/ns-fitness-content/`；其中不含凭据。用户在插件安全连接界面填写本站 `API_TOKEN`，不要把令牌写入插件或提交仓库。
+
+该连接提供栏目查询、文章列表与详情、创建草稿、修改草稿和提交后台审核，不提供直接发布、删除或服务器管理。安装和连接后，需再核验来自 ChatGPT 的真实工具调用，不能仅凭插件创建成功就宣称已连接。
+
+`bin/mcp-smoke.py` 与 `bin/mcp-sdk-smoke.py` 分别验证协议边界和官方 Python MCP SDK 兼容性。GitHub Actions 使用隔离 MySQL 测试，不使用生产凭据。公网探针只验证 TLS 和未授权响应，不读写生产文章。
