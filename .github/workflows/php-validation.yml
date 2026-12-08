@@ -40,6 +40,8 @@ jobs:
         run: |
           php -r '$pdo=new PDO("mysql:host=127.0.0.1;dbname=beijing_fitness","root","fixture-mysql-password");$pdo->exec(file_get_contents("db/schema.sql"));'
           php -r 'echo "FITNESS_ADMIN_PASSWORD_HASH=".password_hash(getenv("FITNESS_TEST_ADMIN_PASSWORD"),PASSWORD_DEFAULT).PHP_EOL;echo "FITNESS_API_TOKEN_SHA256=".hash("sha256",getenv("FITNESS_TEST_TOKEN")).PHP_EOL;' >> "$GITHUB_ENV"
+      - name: Install protocol test client
+        run: python3 -m pip install mcp==1.29.0
       - name: Start fixture server
         run: |
           php -S 127.0.0.1:18086 -t public router.php > /tmp/ns-php.log 2>&1 &
@@ -48,6 +50,7 @@ jobs:
         run: |
           python3 bin/smoke.py
           python3 bin/mcp-smoke.py
+          python3 bin/mcp-sdk-smoke.py
       - name: PHP log on failure
         if: failure()
         run: tail -n 60 /tmp/ns-php.log || true
