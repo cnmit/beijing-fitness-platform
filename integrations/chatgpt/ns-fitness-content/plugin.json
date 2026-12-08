@@ -1,0 +1,32 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ns-fitness-content",
+  "version": "1.0.0",
+  "description": "Manage ns.315credit.org content drafts and submit them for backend review.",
+  "author": {
+    "name": "高景宇"
+  },
+  "homepage": "https://ns.315credit.org",
+  "repository": "https://github.com/cnmit/beijing-fitness-platform",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "全民健身网站内容助手",
+        "shortDescription": "查询内容、编辑草稿、提交审核",
+        "longDescription": "连接 ns.315credit.org，查询栏目和文章，创建与修改内容草稿，并提交网站后台审核。无法直接发布、删除内容或修改服务器配置。",
+        "developerName": "高景宇",
+        "category": "Productivity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "defaultPrompt": [
+          "查询网站最近的待审核内容。",
+          "为 ns.315credit.org 创建一篇平台公告草稿。"
+        ],
+        "websiteURL": "https://ns.315credit.org",
+        "brandColor": "#C8102E"
+      }
+    }
+  }
+}
