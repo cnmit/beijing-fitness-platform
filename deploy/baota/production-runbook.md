@@ -74,16 +74,21 @@ systemctl start ns-fitness-sync.service
 
 **ChatGPT 账户端尚未激活。服务器接口通过不等于对话端工具已连接。**
 
-本次访问 ChatGPT 配置页被浏览器安全策略阻止，不能继续通过该页面进行设置。
-已查到可用于创建专用工作流的 Plugin Creator，但尚未确认用户安装。
-连接工具和账户授权完成后，必须再做一次来自 ChatGPT 的真实调用验收。
+Plugin Creator 已安装，私有插件已创建：
+https://chatgpt.com/plugins/plugins_6b179592c0b48191bc48388f93363c00
+
+标准 MCP 连接已实现，复用现有 API 路由及内容授权：
+https://ns.315credit.org/api.php?resource=mcp
+
+插件只包含连接配置和操作指引，不含密钥。需在该插件连接窗口填写服务器 credentials.json 的 API_TOKEN；不要发送到聊天。连接完成后还需核验来自 ChatGPT 的真实调用。
+本次浏览器扩展连接上下文不可用，服务器代码通过既有 GitHub 自动部署机制更新。公网部署核验和账号连接状态以实际测试结果为准。
 
 根据 2026-12-08 核验的 OpenAI 官方说明：
 
 - 个人账户已不能新建或发布新的自定义 GPT。
 - 自定义 GPT 标准退役日期为 2026-12-11；部分账户或工作区时间不同，以账户通知为准。
 - 新工作流应按账户可用选项使用插件。旧 GPT 的自定义 Action 不会自动迁移为插件工具。
-- REST OpenAPI 并非 MCP 协议；如采用自定义远程 MCP 插件，需要单独实现和验证 MCP 及其认证，不能直接把本网站 REST URL 当成 MCP URL。
+- REST OpenAPI 与 MCP 分别保留。插件使用上述 resource=mcp 标准 Streamable HTTP 端点；原 REST 接口继续兼容。
 
 官方依据：
 
@@ -108,6 +113,15 @@ systemctl start ns-fitness-sync.service
 - 接口不能发布，正式发布由后台审核员核验完成。
 - 不把令牌写进指令、公开文件、源码仓库或聊天示例。
 - 向 ChatGPT 保存凭据或授权访问之前，确认该账户端授权，不扩大已部署接口的权限。
+
+## MCP 工具与验证
+
+插件提供 list_categories、list_articles、get_article、create_draft、update_draft、submit_for_review 六个工具，不提供发布、删除或服务器管理。
+读写继续使用当前内容令牌，所有业务修改都经过既有版本控制和审计事务。
+
+GitHub Actions 的隔离 MySQL 验收已通过原有业务流程、MCP 鉴权、Origin 检查、消息生命周期、工具识别、草稿编辑、版本冲突和审核隔离。
+bin/mcp-sdk-smoke.py 进一步使用官方 Python MCP SDK 验证协议互操作。
+公网探针 .github/workflows/live-content-connection.yml 不使用生产密钥，仅检查 TLS、版本和 MCP 端点未授权响应；不读取或修改生产文章。
 
 ## 验收证据
 
