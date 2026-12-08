@@ -1,0 +1,48 @@
+name: Verify live content connection
+on:
+  push:
+    branches: [main]
+    paths:
+      - public/api.php
+      - mcp.php
+      - integrations/chatgpt/**
+      - .github/workflows/live-content-connection.yml
+permissions:
+  contents: read
+concurrency:
+  group: ns-live-content-verification
+  cancel-in-progress: true
+jobs:
+  wait-for-live-mcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify live TLS, version and authenticated MCP boundary
+        run: |
+          python3 - <<'PY'
+          import json,time,urllib.request,urllib.error,ssl
+          base="https://ns.315credit.org"
+          last=None
+          for attempt in range(28):
+              try:
+                  with urllib.request.urlopen(base+"/release.json?probe="+str(int(time.time())),timeout=15) as r:
+                      version=json.load(r)
+                  request=urllib.request.Request(base+"/api.php?resource=mcp",data=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}',headers={"Content-Type":"application/json","Accept":"application/json, text/event-stream"})
+                  try:
+                      result=urllib.request.urlopen(request,timeout=15)
+                  except urllib.error.HTTPError as error:
+                      result=error
+                  with result:
+                      body=json.load(result)
+                      assert result.code==401,(result.code,body)
+                      assert body.get("jsonrpc")=="2.0",body
+                      assert body.get("error",{}).get("code")==-32001,body
+                  print("PASS: live MCP dispatch requires authorization; TLS verified")
+                  print("LIVE_SHA="+version["sha"])
+                  break
+              except Exception as error:
+                  last=str(error)
+                  if attempt==27:
+                      raise RuntimeError("Live MCP not verified: "+last)
+                  time.sleep(15)
+          PY
