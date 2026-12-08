@@ -72,6 +72,10 @@ function mcpArguments(string $name, array $args): array
             || ($rule['type']==='string' && !is_string($value))) {
             throw new DomainException('字段格式无效：'.$field,422);
         }
+        if ($rule['type']==='string' && isset($rule['maxLength'])
+            && preg_match('/^.{'.($rule['minLength'] ?? 0).','.$rule['maxLength'].'}$/suD',$value)!==1) {
+            throw new DomainException('字段长度无效：'.$field,422);
+        }
         if (isset($rule['enum']) && !in_array($value,$rule['enum'],true)) {
             throw new DomainException('字段选项无效：'.$field,422);
         }
