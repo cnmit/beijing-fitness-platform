@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require dirname(__DIR__, 2) . '/app.php';
 require dirname(__DIR__, 2) . '/services.php';
+require dirname(__DIR__, 2) . '/signup-queue.php';
+$queueFilter = signupQueueFilter($_GET);
 require dirname(__DIR__, 2) . '/coaches.php';
 require dirname(__DIR__, 2) . '/assignments.php';
 
@@ -87,7 +89,9 @@ try {
         } else {
             throw new DomainException('操作无效。', 422);
         }
-        header('Location: /admin/index.php', true, 303);
+        $returnUrl = in_array($operation, ['review_service','event_checkin','event_result'], true)
+            ? signupQueueUrl($queueFilter) : '/admin/index.php';
+        header('Location: ' . $returnUrl, true, 303);
         exit;
     }
 } catch (DomainException $error) {
@@ -99,14 +103,15 @@ $csrf = escape($_SESSION['csrf']);
 $categories = $loggedIn ? categories() : [];
 $settings = $loggedIn ? settings() : [];
 $articles = $loggedIn ? query('SELECT * FROM articles ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
-$serviceRequests = $loggedIn ? query('SELECT r.id,r.applicant,r.state,s.title,s.starts_at,s.kind,e.checked_in_at,e.result_text FROM service_requests r JOIN service_slots s ON r.slot_id=s.id LEFT JOIN event_records e ON e.request_id=r.id ORDER BY r.id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
+$queue = $loggedIn ? signupQueuePage($queueFilter) : [];
+$alerts = $loggedIn ? signupBacklog() : [];
 $coachProfiles = $loggedIn ? query('SELECT * FROM coach_profiles ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC) : [];
 $districtSummary = $loggedIn ? query('SELECT district,COUNT(*) AS active_coaches FROM coach_profiles WHERE active=TRUE GROUP BY district ORDER BY district')->fetchAll(PDO::FETCH_ASSOC) : [];
 $venues = $loggedIn ? query('SELECT id,name FROM venue_resources ORDER BY name')->fetchAll(PDO::FETCH_ASSOC) : [];
 $venueSchedule = $loggedIn ? query('SELECT v.name,s.title,p.starts_at,p.ends_at FROM venue_schedule p
     JOIN venue_resources v ON p.venue_id=v.id JOIN service_slots s ON p.slot_id=s.id
     WHERE p.ends_at>? ORDER BY p.starts_at LIMIT 100', [chinaNow()])->fetchAll(PDO::FETCH_ASSOC) : [];
-$serviceStates = ['pending'=>'待审核', 'approved'=>'已通过', 'rejected'=>'未通过', 'cancelled'=>'已取消'];
+$serviceStates = SIGNUP_STATES;
 $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发布', 'rejected' => '退回'];
 ?>
 <!doctype html>
@@ -162,7 +167,23 @@ $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发
 <p><label>结束时间（仅场馆时段） <input name="ends_at" type="datetime-local"></label></p>
 <p><label>可批准名额 <input name="capacity" type="number" min="1" max="100000" required></label></p>
 <button class="btn" name="operation" value="create_slot">开放报名或预约</button></form>
-<?php foreach ($serviceRequests as $service): ?>
+<h3 id="signup-queue">报名审核队列</h3>
+<?php if ($alerts): ?>
+<aside role="alert"><strong>待审核申请积压</strong><ul>
+<?php foreach ($alerts as $alert): ?>
+<li><a href="<?= escape(signupQueueUrl(['state'=>'pending','slot'=>$alert['id']])) ?>"><?= escape($alert['title']) ?></a>
+ · 待审 <?= (int)$alert['pending'] ?> 件 · 最早已等待 <?= (int)$alert['oldest_hours'] ?> 小时</li>
+<?php endforeach ?></ul></aside>
+<?php endif ?>
+<form method="get" action="/admin/index.php#signup-queue">
+<label>状态 <select name="state"><option value="">全部状态</option>
+<?php foreach ($serviceStates as $value=>$label): ?>
+<option value="<?= $value ?>" <?= ($queueFilter['state'] ?? '') === $value ? 'selected' : '' ?>><?= $label ?></option>
+<?php endforeach ?></select></label>
+<label>时段编号 <input type="number" min="1" name="slot" value="<?= (int)($queueFilter['slot'] ?? 0) ?: '' ?>"></label>
+<button>筛选</button> <a href="/admin/index.php#signup-queue">重置</a></form>
+<?php if (!$queue['rows']): ?><p>当前页没有符合条件的申请。</p><?php endif ?>
+<?php foreach ($queue['rows'] as $service): ?>
 <form method="post" class="card card-body">
 <input type="hidden" name="csrf" value="<?= $csrf ?>">
 <input type="hidden" name="request_id" value="<?= (int)$service['id'] ?>">
@@ -187,6 +208,10 @@ $states = ['draft' => '草稿', 'pending' => '待审核', 'published' => '已发
 <?php endif ?>
 <?php endforeach ?>
 </section>
+<nav aria-label="报名队列分页">
+<?php if ($queue['previous']): ?><a href="<?= escape($queue['previous']) ?>">上一页</a><?php endif ?>
+<?php if ($queue['next']): ?><a href="<?= escape($queue['next']) ?>">下一页</a><?php endif ?>
+</nav>
 <section class="section"><h2>指导员档案与积分台账</h2>
 <p>核验指导员信息并确认可公开展示后，再勾选公开。积分业务编号按人去重，冲正使用新的业务编号。</p>
 <?php foreach ([null, ...$coachProfiles] as $coach): ?>

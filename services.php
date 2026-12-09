@@ -56,19 +56,79 @@ function createSlot(array $input): void
     }
 }
 
-function serviceRequest(array $input, string $kind): string
+const SIGNUP_WINDOW = 600;
+const SIGNUP_LIMIT = 10;
+
+function signupCode(string $browser, int $requestId): string
+{
+    return substr(hash_hmac('sha256', 'signup-code:' . $requestId, $browser), 0, 48);
+}
+
+function serviceRequest(array $input, string $kind, string $browser, string $remote): string
 {
     $slot = positiveId($input['slot_id'] ?? null);
     $name = textField($input, 'applicant', 80);
-    $code = bin2hex(random_bytes(24));
-    $result = query("INSERT INTO service_requests (slot_id,applicant,lookup_hash)
-        SELECT s.id,?,? FROM service_slots s LEFT JOIN party_activity_slots p ON p.slot_id=s.id
-        WHERE s.id=? AND CASE WHEN p.slot_id IS NULL THEN s.kind ELSE 'party' END=? AND s.starts_at>?",
-        [$name, hash('sha256', $code), $slot, $kind, chinaNow()]);
-    if ($result->rowCount() !== 1) {
-        throw new DomainException('此活动或场馆时段已结束或不存在。', 409);
+    $form = $input['form_id'] ?? '';
+    if (!preg_match('/^[a-f0-9]{64}$/D', $browser) || !is_string($form)
+        || ($form !== '' && !preg_match('/^[a-f0-9]{32}$/D', $form))) {
+        throw new DomainException('请重新打开报名页并允许使用 Cookie。', 422);
     }
-    return $code;
+    $address = inet_pton($remote);
+    if ($address === false) {
+        throw new DomainException('暂时无法受理，请稍后重试。', 503);
+    }
+    // Group IPv6 addresses by /64. REMOTE_ADDR must be set by the trusted web server.
+    $network = strlen($address) === 16 ? substr($address, 0, 8) : $address;
+    $source = hash_hmac('sha256', 'signup-rate:' . $network, (string)getenv('FITNESS_DB_PASSWORD'), true);
+    $identity = hash_hmac('sha256', $kind . ':' . $slot . ':' . $name, $browser, true);
+    $formHash = $form === '' ? null : hash('sha256', $form, true);
+
+    db()->beginTransaction();
+    try {
+        query('INSERT INTO signup_rate (source_hash,window_start,used) VALUES (?,UNIX_TIMESTAMP(),0)
+            ON DUPLICATE KEY UPDATE used=used', [$source]);
+        $rate = query('SELECT window_start,used,UNIX_TIMESTAMP() AS now_ts FROM signup_rate
+            WHERE source_hash=? FOR UPDATE', [$source])->fetch(PDO::FETCH_ASSOC);
+
+        query('INSERT INTO signup_receipts (identity_hash) VALUES (?)
+            ON DUPLICATE KEY UPDATE identity_hash=identity_hash', [$identity]);
+        $prior = query('SELECT m.request_id,m.form_hash,r.state FROM signup_receipts m
+            LEFT JOIN service_requests r ON r.id=m.request_id WHERE m.identity_hash=?', [$identity])->fetch(PDO::FETCH_ASSOC);
+        if ($prior['request_id'] !== null && (in_array($prior['state'], ['pending','approved'], true)
+            || ($formHash !== null && $prior['form_hash'] === $formHash))) {
+            db()->commit();
+            return signupCode($browser, (int)$prior['request_id']);
+        }
+
+        $now = (int)$rate['now_ts'];
+        $start = (int)$rate['window_start'];
+        $used = (int)$rate['used'];
+        if ($now >= $start + SIGNUP_WINDOW) {
+            $start = $now;
+            $used = 0;
+        }
+        if ($used >= SIGNUP_LIMIT) {
+            header('Retry-After: ' . max(1, $start + SIGNUP_WINDOW - $now));
+            throw new DomainException('该网络报名过于频繁，请稍后重试。已提交的申请仍可查询。', 429);
+        }
+        $result = query("INSERT INTO service_requests (slot_id,applicant,lookup_hash)
+            SELECT s.id,?,? FROM service_slots s LEFT JOIN party_activity_slots p ON p.slot_id=s.id
+            WHERE s.id=? AND CASE WHEN p.slot_id IS NULL THEN s.kind ELSE 'party' END=? AND s.starts_at>?",
+            [$name, bin2hex(random_bytes(32)), $slot, $kind, chinaNow()]);
+        if ($result->rowCount() !== 1) {
+            throw new DomainException('此活动或场馆时段已结束或不存在。', 409);
+        }
+        $id = (int)db()->lastInsertId();
+        $code = signupCode($browser, $id);
+        query('UPDATE service_requests SET lookup_hash=? WHERE id=?', [hash('sha256', $code), $id]);
+        query('UPDATE signup_receipts SET request_id=?,form_hash=? WHERE identity_hash=?', [$id,$formHash,$identity]);
+        query('UPDATE signup_rate SET window_start=?,used=? WHERE source_hash=?', [$start,$used+1,$source]);
+        db()->commit();
+        return $code;
+    } catch (Throwable $error) {
+        db()->rollBack();
+        throw $error;
+    }
 }
 
 function reviewServiceRequest(int $id, string $newState): void

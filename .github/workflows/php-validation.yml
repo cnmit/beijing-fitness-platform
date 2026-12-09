@@ -17,7 +17,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h localhost -pfixture-mysql-password"
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uroot -pfixture-mysql-password beijing_fitness -e 'SELECT 1'"
           --health-interval=5s --health-timeout=5s --health-retries=24
     env:
       FITNESS_DB_HOST: 127.0.0.1
@@ -39,6 +39,7 @@ jobs:
       - name: Prepare isolated database and runtime
         run: |
           php -r '$pdo=new PDO("mysql:host=127.0.0.1;dbname=beijing_fitness","root","fixture-mysql-password");$pdo->exec(file_get_contents("db/schema.sql"));'
+          php -r '$pdo=new PDO("mysql:host=127.0.0.1;dbname=beijing_fitness","root","fixture-mysql-password");$sql=file_get_contents("db/migrations/20261209_signup_queue.sql");$pdo->exec($sql);$pdo->exec($sql);'
           php -r 'echo "FITNESS_ADMIN_PASSWORD_HASH=".password_hash(getenv("FITNESS_TEST_ADMIN_PASSWORD"),PASSWORD_DEFAULT).PHP_EOL;echo "FITNESS_API_TOKEN_SHA256=".hash("sha256",getenv("FITNESS_TEST_TOKEN")).PHP_EOL;' >> "$GITHUB_ENV"
       - name: Install protocol test client
         run: python3 -m pip install mcp==1.29.0
@@ -49,6 +50,7 @@ jobs:
       - name: Validate existing business workflows and MCP
         run: |
           python3 bin/smoke.py
+          FITNESS_QUEUE_FIXTURE=1 php bin/signup-queue-test.php
           python3 bin/mcp-smoke.py
           python3 bin/mcp-sdk-smoke.py
       - name: PHP log on failure
