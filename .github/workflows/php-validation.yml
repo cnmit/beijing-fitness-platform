@@ -31,7 +31,7 @@ jobs:
       FITNESS_TEST_ADMIN_PASSWORD: fixture-reviewer-password
       FITNESS_MCP_TEST_PATH: /api.php?resource=mcp
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Check PHP extensions and syntax
         run: |
           php -r 'if (PHP_VERSION_ID < 80300 || !extension_loaded("pdo_mysql") || !extension_loaded("dom")) exit(1);'
