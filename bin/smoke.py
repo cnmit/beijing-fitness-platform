@@ -116,6 +116,9 @@ for kind in ("event", "venue", "party"):
         page = request(service, "POST", {"operation": "apply", "slot_id": slot_id,
                                          "applicant": person}, form=True)
         codes.append(re.search(r"<strong>([a-f0-9]{48})</strong>", page).group(1))
+    replay = request(service, "POST", {"operation": "apply", "slot_id": slot_id,
+                                     "applicant": "隔离验收业务甲"}, form=True)
+    assert codes[0] in replay
     page = request(admin)
     request_ids = [re.search(r'name="request_id" value="(\d+)">\s*'
                              r'<input type="hidden" name="operation" value="review_service">\s*'
